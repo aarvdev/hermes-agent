@@ -161,6 +161,22 @@ TRANSPORT_TO_API_MODE: dict[str, str] = {
     "codex_responses": "codex_responses", "bedrock_converse": "bedrock_converse",
 }
 
+_API_MODE_TO_TRANSPORT: dict[str, str] = {
+    **{mode: transport for transport, mode in TRANSPORT_TO_API_MODE.items()},
+    "openai_chat": "openai_chat",
+    "openai_responses": "codex_responses",
+    "responses": "codex_responses",
+}
+
+
+def _resolve_entry_transport(entry: dict[str, Any]) -> str:
+    """Resolve wire transport from ``transport`` or fallback ``api_mode``."""
+    explicit = str(entry.get("transport") or "").strip()
+    if explicit:
+        return explicit
+    api_mode = str(entry.get("api_mode") or "").strip().lower()
+    return _API_MODE_TO_TRANSPORT.get(api_mode, "openai_chat")
+
 
 # -- Helper functions ---------------------------------------------------------
 
@@ -544,7 +560,7 @@ def resolve_user_provider(name: str, user_config: dict[str, Any]) -> Optional[Pr
         return None
     return _user_pdef(name, entry.get("name", "") or name, base_url,
                       entry.get("key_env") or entry.get("api_key_env") or "",
-                      entry.get("transport", "openai_chat") or "openai_chat")
+                      _resolve_entry_transport(entry))
 
 
 def custom_provider_slug(display_name: str, provider_key: str = "") -> str:
@@ -591,7 +607,8 @@ def resolve_custom_provider(name: str, custom_providers: Optional[list[dict[str,
             continue
         provider_key = (entry.get("provider_key") or "").strip()
         pdef = _user_pdef(custom_provider_slug(display_name, provider_key), display_name, api_url,
-                          (entry.get("key_env") or "").strip())
+                          (entry.get("key_env") or "").strip(),
+                          _resolve_entry_transport(entry))
         if first_valid is None:
             first_valid = pdef
         if requested in custom_provider_aliases(display_name, provider_key):
