@@ -213,3 +213,28 @@ async def test_the_owners_edit_guard_enforces_the_sessions_policy(tmp_path, name
         unregister_gateway_notify(route)
     assert bool(asked) is asks, (policy, name, asked)
     assert (result is None) is (not asks), result
+
+
+@pytest.mark.asyncio
+async def test_non_acp_session_allows_noop_ask_but_refuses_elevation(tmp_path, monkeypatch):
+    from gateway import run
+    from gateway.config import GatewayConfig
+    from gateway.session import SessionStore
+    from gateway.session_authority import initialize_session_authority
+    from gateway.session_controls import AuthorityConnection
+    monkeypatch.setattr(run, '_load_gateway_config', lambda *a: {})
+    store = SessionStore(tmp_path / 'sessions', GatewayConfig())
+    db = store.persistence
+    owner = await initialize_session_authority(_runner(store), profile_id='owned', instance_id='cli')
+    editor = AuthorityConnection(owner, object(), {'user_id': 'human'})
+    try:
+        local = (await editor.dispatch({'id': 1, 'method': 'session.create', 'params': {
+            'request_id': 'cli', 'source': 'gui', 'cwd': str(tmp_path), 'model': 'frozen'}}))['result']['session_id']
+        noop = await editor.dispatch(_mutation(db, local, 'm1', {'policy': 'ask'}))
+        assert noop['result']['status'] == 'noop', noop
+        assert noop['result']['edit_approval_policy'] == 'ask', noop
+        elevated = await editor.dispatch(_mutation(db, local, 'm2', {'policy': 'session'}))
+        assert elevated['error']['data']['reason'] == 'invalid_params', elevated
+    finally:
+        await editor.close()
+        store.close_all_db_handles()

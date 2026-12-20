@@ -716,6 +716,11 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         try:
             await self._mutations.apply(client, session_id, operation, payload)
         except GatewayClientError as exc:
+            if operation == "edit_policy" and str(exc) == "invalid_params":
+                raise acp.RequestError.invalid_params({
+                    "reason": "not_supported_for_session",
+                    "detail": "only an ACP session has an editor edit approval policy",
+                }) from exc
             if str(exc) not in {"session_busy", "unknown_execution"}:
                 raise
             # Named in the transcript (as a deferred model pick is) and the reply: a running turn ends on its

@@ -256,3 +256,21 @@ async def test_compress_shows_the_compressed_transcripts_occupancy():
     agent = _boundary_agent(kept)
     await agent.prompt([acp.text_block('/compress')], 's')
     assert _context_shown(agent) == [(200000, estimate_request_tokens_rough(kept))]
+
+
+@pytest.mark.asyncio
+async def test_edit_policy_unsupported_session_surfaces_invalid_params_not_internal_error():
+    from hermes_cli.gateway_client import GatewayRPCError
+
+    async def rpc(method, **params):
+        if method == 'session.resume':
+            return {'revision': 3, 'execution_generation': 7}
+        raise GatewayRPCError('invalid_params')
+
+    agent = _agent(rpc)
+    agent._modes['s'] = 'default'
+    with pytest.raises(acp.RequestError) as refused:
+        await agent.set_config_option('edit_approval_policy', 's', 'session')
+    assert refused.value.code == -32602
+    assert refused.value.data['reason'] == 'not_supported_for_session'
+    assert agent._modes['s'] == 'default'
